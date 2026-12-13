@@ -283,6 +283,11 @@ footer{padding:28px 0;border-top:1px solid var(--border)}
 .cm-done-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 @media (max-width:600px){.cm-head,.cm-form{padding-left:20px;padding-right:20px}.cm-foot{margin:12px 20px 24px}.cm-done{padding:40px 20px 28px}}
 
+#sendToast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:1100;max-width:min(520px,calc(100vw - 32px));display:flex;flex-direction:column;gap:4px;padding:14px 44px 14px 16px;background:var(--bg-2);border:1px solid #6b3a3a;border-radius:var(--r-md);font-size:13.5px;color:var(--text-2);box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#sendToast strong{color:#EE8A8A;font-weight:500}
+#sendToast a{color:var(--accent-text);text-decoration:underline}
+#sendToast button{position:absolute;top:8px;right:10px;font-size:20px;line-height:1;color:var(--text-3)}
+
 /* MOTION */
 .js .reveal{opacity:0;transform:translateY(20px);transition:opacity .6s ease,transform .6s ease}
 .js .reveal.visible{opacity:1;transform:none}
@@ -840,25 +845,30 @@ cmForm.addEventListener('submit',function(e){
   var email=cmForm.elements.email.value.trim(),subject=cmForm.elements.subject.value.trim(),message=cmForm.elements.message.value.trim();
   if(!email||!subject||!message){cmErr.textContent='Please fill in your email, a subject and a short description.';return}
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){cmErr.textContent='Please enter a valid email address so I can reply.';cmForm.elements.email.focus();return}
-  cmErr.textContent='';cmBtn.disabled=true;cmBtn.textContent='Sending\u2026';
-  var sentOk=false;
-  fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},
-    body:JSON.stringify({name:email,email:email,subject:subject,message:message,_subject:'Portfolio enquiry: '+subject,_template:'table',_captcha:'false'})})
-  .then(function(r){return r.json().catch(function(){return {}}).then(function(d){
-    var ok=r.ok&&d.success!==false&&d.success!=='false';
-    if(!ok)throw new Error(d.message||('HTTP '+r.status));
-  })})
-  .then(function(){
-    cmForm.reset();cmCount.textContent='0 / 3000';
-    cmFormView.hidden=true;cmDone.hidden=false;$('#cmDoneTitle').focus();
-  })
-  .catch(function(err){
-    var mailto='mailto:contact@arnabnath.me?subject='+encodeURIComponent('Portfolio enquiry: '+subject)+'&body='+encodeURIComponent(message+'\n\n— '+email);
-    var detail=(err&&err.message)?' <small style="opacity:.7">('+String(err.message).replace(/[<>&]/g,'')+')</small>':'';
-    cmErr.innerHTML='The form service did not accept the message'+detail+'. Your text is still here, so you can <a href="'+mailto+'">send it from your email app</a> or <a href="'+UPWORK+'" target="_blank" rel="noopener noreferrer">message me on Upwork</a>.';
-    cmBtn.disabled=false;cmBtn.textContent='Send message';
-  });
+  /* Optimistic UI: confirm instantly, deliver in the background */
+  var payload={name:email,email:email,subject:subject,message:message,_subject:'Portfolio enquiry: '+subject,_template:'table',_captcha:'false'};
+  cmForm.reset();cmCount.textContent='0 / 3000';cmErr.textContent='';
+  cmFormView.hidden=true;cmDone.hidden=false;$('#cmDoneTitle').focus();
+  deliver(payload,2);
 });
+function deliver(payload,tries){
+  fetch(ENDPOINT,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)})
+  .then(function(r){return r.json().catch(function(){return {}}).then(function(d){
+    if(!r.ok||d.success===false||d.success==='false')throw new Error(d.message||('HTTP '+r.status));
+  })})
+  .catch(function(err){
+    if(tries>1){setTimeout(function(){deliver(payload,tries-1)},2000);return}
+    sendFailed(payload,err);
+  });
+}
+function sendFailed(payload,err){
+  var old=$('#sendToast');if(old)old.remove();
+  var mailto='mailto:contact@arnabnath.me?subject='+encodeURIComponent(payload._subject)+'&body='+encodeURIComponent(payload.message+'\n\n\u2014 '+payload.email);
+  var t=document.createElement('div');t.id='sendToast';t.setAttribute('role','alert');
+  t.innerHTML='<strong>Your message may not have been delivered.</strong><span>Please <a href="'+mailto+'">send it from your email app</a> or <a href="'+UPWORK+'" target="_blank" rel="noopener noreferrer">message me on Upwork</a>.</span><button type="button" aria-label="Dismiss">&times;</button>';
+  t.querySelector('button').addEventListener('click',function(){t.remove()});
+  document.body.appendChild(t);
+}
 })();
 </script>
 </body>
